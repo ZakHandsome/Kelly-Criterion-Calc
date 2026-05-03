@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kalkulator Kelly Criterion</title>
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+
+body {
+    font-family: 'Inter', sans-serif;
+    background: radial-gradient(circle at top, #0f0a1f, #05030d);
+    color: #e5e7eb;
+}
+
+.glass-card {
+    background: rgba(20, 10, 40, 0.6);
+    backdrop-filter: blur(15px);
+    border: 1px solid rgba(139, 92, 246, 0.3);
+    box-shadow: 0 0 20px rgba(139, 92, 246, 0.15);
+}
+
+.neon-text {
+    color: #c084fc;
+    text-shadow: 0 0 5px #a855f7, 0 0 10px #9333ea, 0 0 20px #7e22ce;
+}
+
+.neon-border {
+    border: 1px solid #8b5cf6;
+    box-shadow: 0 0 10px #8b5cf6;
+}
+
+input {
+    background: #0f0a1f;
+    border: 1px solid #4c1d95;
+    color: #e5e7eb;
+}
+
+input:focus {
+    outline: none;
+    border-color: #a855f7;
+    box-shadow: 0 0 8px #a855f7;
+}
+
+/* RANGE FIX TOTAL */
+input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 6px;
+    background: #1e1b4b;
+    border-radius: 999px;
+    outline: none;
+}
+
+/* TRACK */
+input[type=range]::-webkit-slider-runnable-track {
+    height: 6px;
+    background: linear-gradient(90deg, #a855f7, #6366f1);
+    border-radius: 999px;
+}
+
+/* THUMB */
+input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+
+    background: #a855f7;
+    border: 2px solid #fff;
+
+    margin-top: -6px;
+
+    box-shadow: 
+        0 0 10px #a855f7,
+        0 0 20px rgba(168, 85, 247, 0.6);
+
+    cursor: pointer;
+}
+
+/* FIREFOX */
+input[type=range]::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #a855f7;
+    border: 2px solid #fff;
+    box-shadow: 0 0 10px #a855f7;
+    cursor: pointer;
+}
+</style>
+</head>
+
+<body class="min-h-screen">
+
+<div class="max-w-5xl mx-auto px-4 py-8">
+
+<header class="text-center mb-8">
+    <h1 class="text-4xl font-bold neon-text mb-2">Kalkulator Kelly Criterion</h1>
+    <p class="text-purple-300">Hitung posisi optimal tanpa pura-pura jadi Triliuner Wonotengah.</p>
+</header>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+<!-- INPUT -->
+<div class="lg:col-span-1 space-y-6">
+
+<div class="glass-card p-6 rounded-2xl">
+<div class="space-y-5">
+
+<div>
+<label class="block text-xs font-bold text-purple-400 mb-2">Expected Return (%)</label>
+<input type="number" id="return" step="0.1" class="w-full p-3 rounded-lg">
+</div>
+
+<div>
+<label class="block text-xs font-bold text-purple-400 mb-2">Volatility / Std Dev (%)</label>
+<input type="number" id="volatility" step="0.1" class="w-full p-3 rounded-lg">
+</div>
+
+<div>
+<label class="block text-xs font-bold text-purple-400 mb-2">Risk-Free Rate (%)</label>
+<input type="number" id="riskFree" step="0.1" class="w-full p-3 rounded-lg">
+</div>
+
+<div class="pt-4 space-y-2">
+<label class="block text-xs font-bold text-purple-400">Kelly Fraction</label>
+
+<div class="text-sm text-purple-300">
+<span id="fractionLabel">1.00</span>
+</div>
+
+<input type="range" id="fractionRange" min="0.10" max="1.00" step="0.01" value="1.00">
+</div>
+
+</div>
+</div>
+
+<div id="resultCard" class="bg-[#140a28] p-6 rounded-2xl neon-border shadow-lg">
+<div id="fractionTypeDisplay" class="text-lg mb-2">Full Kelly (100.00%)</div>
+<div id="kellyValueDisplay" class="text-4xl font-bold mb-4">-- %</div>
+<p id="adviceText">Masukkan data dulu.</p>
+</div>
+
+</div>
+
+<!-- RIGHT -->
+<div class="lg:col-span-2">
+<div class="glass-card p-6 h-[420px]">
+<canvas id="kellyChart"></canvas>
+</div>
+</div>
+
+</div>
+</div>
+
+<script>
+
+let myChart = null;
+
+function updateUI(){
+
+const mu = parseFloat(document.getElementById('return').value)/100;
+const sigma = parseFloat(document.getElementById('volatility').value)/100;
+const r = parseFloat(document.getElementById('riskFree').value)/100;
+const fraction = parseFloat(document.getElementById('fractionRange').value);
+
+const resultCard = document.getElementById('resultCard');
+const advice = document.getElementById('adviceText');
+
+document.getElementById('fractionLabel').innerText = fraction.toFixed(2);
+
+let typeText = `${(fraction*100).toFixed(2)}% Kelly`;
+if(fraction===0.5) typeText="Half Kelly (50.00%)";
+if(fraction===1.0) typeText="Full Kelly (100.00%)";
+
+document.getElementById('fractionTypeDisplay').innerText = typeText;
+
+/* RESET */
+if(!mu || !sigma || !r || sigma<=0){
+
+document.getElementById('kellyValueDisplay').innerText="-- %";
+resultCard.className="bg-[#140a28] p-6 rounded-2xl neon-border shadow-lg";
+advice.innerText="Masukkan data dulu.";
+
+if(myChart){
+myChart.destroy();
+myChart=null;
+}
+
+return;
+}
+
+/* HITUNG */
+const fullKelly = (mu - r)/(sigma*sigma);
+const customKelly = fullKelly * fraction;
+const percent = (customKelly*100).toFixed(2);
+
+document.getElementById('kellyValueDisplay').innerText = percent + "%";
+
+/* WARNA + ADVICE */
+if(fullKelly <= 0){
+resultCard.className="bg-red-900 p-6 rounded-2xl shadow-lg";
+advice.innerText="Ini bukan peluang, ini jebakan halus.";
+}
+else{
+resultCard.className="bg-[#140a28] p-6 rounded-2xl neon-border shadow-lg";
+
+if(customKelly < 0.25){
+advice.innerText=`Alokasi ${percent}% aja. Jangan sok jago.`;
+}
+else if(customKelly < 0.5){
+advice.innerText=`${percent}% udah oke. Masih waras.`;
+}
+else if(customKelly < 0.75){
+advice.innerText=`${percent}%. Agresif. Salah dikit nyesel.`;
+}
+else if(customKelly <=1){
+advice.innerText=`Gas ${percent}%. Ini hampir all-in.`;
+}
+else{
+advice.innerText=`${percent}%. Leverage. Siap mental.`;
+}
+}
+
+drawChart(mu,r,sigma);
+
+}
+
+function drawChart(mu,r,sigma){
+
+const ctx=document.getElementById('kellyChart');
+
+const data=[];
+const labels=[];
+
+for(let f=0; f<=1.5; f+=0.05){
+const g = r + f*(mu-r) - 0.5*f*f*sigma*sigma;
+labels.push(f.toFixed(2));
+data.push(g*100);
+}
+
+if(myChart) myChart.destroy();
+
+myChart = new Chart(ctx,{
+type:'line',
+data:{
+labels:labels,
+datasets:[{
+data:data,
+borderColor:'#a855f7',
+fill:false,
+tension:0.3
+}]
+},
+options:{
+plugins:{
+tooltip:{
+mode:'index',
+intersect:false,
+callbacks:{
+title:(items)=>{
+const f=parseFloat(items[0].label);
+return `Leverage: ${f.toFixed(2)}x`;
+},
+label:(item)=>{
+const growth=item.parsed.y;
+const f=parseFloat(item.label);
+
+let message="";
+
+if(f===0){
+message="Lu diem aja.";
+}
+else if(growth<0){
+message="Zona rugi.";
+}
+else if(f<0.3){
+message="Masih santai.";
+}
+else if(f<0.7){
+message="Mulai optimal.";
+}
+else if(f<=1){
+message="Optimal tapi risk.";
+}
+else{
+message="Over-leverage.";
+}
+
+return [
+`Pertumbuhan: ${growth.toFixed(2)}%`,
+message
+];
+}
+}
+}
+}
+}
+});
+
+}
+
+['return','volatility','riskFree','fractionRange']
+.forEach(id=>{
+document.getElementById(id).addEventListener('input',updateUI);
+});
+
+</script>
+
+</body>
+</html>
